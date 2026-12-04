@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fast Local OCR</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --border: #e2e8f0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 24px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 960px;
+      background: var(--card);
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      padding: 28px;
+      border: 1px solid var(--border);
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    h1 { font-size: 1.25rem; font-weight: 700; }
+
+    .status-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2.5px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    .hidden { display: none !important; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      background: var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 22px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 720px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .preview-box {
+      height: 320px;
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      background: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      padding: 12px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .preview-box img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 6px;
+      cursor: zoom-in;
+      transition: transform 0.15s ease;
+    }
+
+    .preview-box img:hover {
+      transform: scale(1.02);
+    }
+
+    textarea {
+      width: 100%;
+      height: 320px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      font-family: inherit;
+      font-size: 0.98rem;
+      line-height: 1.5;
+      color: var(--text);
+      resize: none;
+      background: #f8fafc;
+      outline: none;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    textarea:focus {
+      border-color: var(--accent);
+      background: #ffffff;
+    }
+
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover { background: var(--accent-hover); }
+    button:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; }
+
+    /* Full-size image modal (lightbox) */
+    .modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(4px);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 32px;
+      z-index: 1000;
+      overflow: auto;
+      cursor: zoom-out;
+    }
+
+    .modal img {
+      max-width: none;
+      max-height: none;
+      border-radius: 8px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .modal-close {
+      position: fixed;
+      top: 20px;
+      right: 24px;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+      font-size: 1.5rem;
+      line-height: 1;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    .modal-close:hover {
+      background: rgba(255, 255, 255, 0.3);
+    }
+  </style>
+</head>
+<body>
+
+  <main class="app">
+    <header>
+      <h1>Local OCR (Clipboard)</h1>
+      <div class="status-box">
+        <div id="spinner" class="spinner"></div>
+        <span id="status">Initializing OCR engine...</span>
+      </div>
+    </header>
+
+    <div class="progress-track">
+      <div id="progress" class="progress-fill"></div>
+    </div>
+
+    <div class="grid">
+      <div class="panel">
+        <div class="panel-header">
+          <span>Pasted Image</span>
+        </div>
+        <div id="preview" class="preview-box">
+          <span>Press <strong>Ctrl + V</strong> anywhere to paste an image</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <span>Recognized Text</span>
+          <button id="btn-copy" disabled>Copy</button>
+        </div>
+        <textarea id="output" placeholder="Text will appear here..."></textarea>
+      </div>
+    </div>
+  </main>
+
+  <!-- Full-size image overlay -->
+  <div id="modal" class="modal hidden">
+    <button id="modal-close" class="modal-close" aria-label="Close">&times;</button>
+    <img id="modal-img" src="" alt="Full-size pasted image">
+  </div>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const spinner = document.getElementById('spinner');
+    const progressEl = document.getElementById('progress');
+    const preview = document.getElementById('preview');
+    const output = document.getElementById('output');
+    const btnCopy = document.getElementById('btn-copy');
+    const modal = document.getElementById('modal');
+    const modalImg = document.getElementById('modal-img');
+
+    let worker = null;
+    let currentImageUrl = null;
+
+    const formatStatus = (status) => {
+      const map = {
+        'loading tesseract core': 'Loading core...',
+        'initializing tesseract': 'Initializing engine...',
+        'loading language traineddata': 'Downloading character model...',
+        'initializing api': 'Preparing OCR...',
+        'recognizing text': 'Recognizing text...'
+      };
+      return map[status] || status;
+    };
+
+    const setLoading = (active, message) => {
+      spinner.classList.toggle('hidden', !active);
+      if (message) statusEl.textContent = message;
+      if (!active) progressEl.style.width = '0%';
+    };
+
+    // Initialize worker with progress tracking
+    (async () => {
+      try {
+        worker = await Tesseract.createWorker('Latin', 1, {
+          langPath: 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/script',
+          gzip: false,
+          logger: (m) => {
+            if (m.status) {
+              const pct = Math.round((m.progress || 0) * 100);
+              statusEl.textContent = `${formatStatus(m.status)} (${pct}%)`;
+              progressEl.style.width = `${pct}%`;
+            }
+          }
+        });
+        setLoading(false, 'Ready. Press Ctrl + V to paste an image.');
+      } catch (err) {
+        setLoading(false, 'Error loading OCR engine.');
+        console.error(err);
+      }
+    })();
+
+    // Global paste from clipboard
+    window.addEventListener('paste', async (e) => {
+      if (!worker) return;
+
+      const items = e.clipboardData?.items;
+      if (!items) return;
+
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+
+          // Display pasted image and free previous one from memory
+          if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+          currentImageUrl = URL.createObjectURL(file);
+          preview.innerHTML = `<img src="${currentImageUrl}" alt="Pasted image" title="Click to view full size">`;
+
+          setLoading(true, 'Analyzing image...');
+          output.value = '';
+          btnCopy.disabled = true;
+
+          try {
+            const { data: { text } } = await worker.recognize(file);
+            output.value = text.trim();
+            btnCopy.disabled = !output.value;
+            setLoading(false, 'Done! You can paste another image.');
+          } catch (err) {
+            setLoading(false, 'Error reading the image.');
+            console.error(err);
+          }
+          break;
+        }
+      }
+    });
+
+    // Open full-size image modal on preview click
+    preview.addEventListener('click', () => {
+      if (!currentImageUrl) return;
+      modalImg.src = currentImageUrl;
+      modal.classList.remove('hidden');
+    });
+
+    // Close modal on click (overlay, image, or close button)
+    modal.addEventListener('click', () => {
+      modal.classList.add('hidden');
+    });
+
+    // Close modal with Escape key
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') modal.classList.add('hidden');
+    });
+
+    // Quick copy button
+    btnCopy.addEventListener('click', async () => {
+      if (!output.value) return;
+      await navigator.clipboard.writeText(output.value);
+      const originalText = btnCopy.textContent;
+      btnCopy.textContent = 'Copied!';
+      setTimeout(() => btnCopy.textContent = originalText, 1500);
+    });
+  </script>
+
+</body>
+</html>
